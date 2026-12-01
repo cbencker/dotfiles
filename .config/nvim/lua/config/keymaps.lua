@@ -49,3 +49,15 @@ if vim.g.neovide then
         vim.g.neovide_fullscreen = not vim.g.neovide_fullscreen
     end, { desc = "Toggle fullscreen" })
 end
+
+-- Don't touch registers when using `dd` on a blank or whitespace-only line
+vim.keymap.set("n", "dd", function()
+    local row = vim.api.nvim_win_get_cursor(0)[1]
+    local lines = vim.api.nvim_buf_get_lines(0, row - 1, row - 1 + vim.v.count1, false)
+    for _, line in ipairs(lines) do
+        if not line:match("^%s*$") then
+            return "dd"
+        end
+    end
+    return '"_dd'
+end, { expr = true, desc = "Delete line (blank lines skip register)" })
