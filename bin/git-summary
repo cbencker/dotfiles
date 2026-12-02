@@ -74,7 +74,7 @@ for dir in */; do
                 new_hash = fields[2]
                 branch = fields[3]
                 sub("refs/remotes/origin/", "", branch)
-                new_hash_short = substr(new_hash, 1, 8)
+                new_hash_short = substr(new_hash, 1, 7)
                 print flag, new_hash_short, branch
             }')
 
