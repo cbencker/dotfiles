@@ -104,55 +104,76 @@ vim.api.nvim_create_autocmd("FileType", {
     end,
 })
 
-local group = vim.api.nvim_create_augroup("java_fold_keymaps", { clear = true })
+-- If the cursor is in a method's header (annotation through the line with the body's `{`
+-- when inclusive, otherwise stopping before that line), returns 1-based lines:
+-- { start = <first line, incl. annotations>,
+--   body  = <line of `{`>,
+--   row   = <cursor line> }
+local function method_header(inclusive)
+    local row = vim.api.nvim_win_get_cursor(0)[1] - 1
+    local col = (vim.api.nvim_get_current_line():find("%S") or 1) - 1
 
--- Make `zc` fold a function when the cursor is anywhere in its header
+    local node = vim.treesitter.get_node({ pos = { row, col } })
+    while node and node:type() ~= "method_declaration" and node:type() ~= "constructor_declaration" do
+        node = node:parent()
+    end
+
+    if not node then
+        return nil
+    end
+
+    local body = node and node:field("body")[1]
+
+    if not body then
+        return nil
+    end
+
+    local start_row = node:range()
+    local body_row = body:range()
+    if row < body_row or (inclusive and row == body_row) then
+        return { start = start_row + 1, body = body_row + 1, row = row + 1 }
+    end
+    return nil
+end
+
+local function goto_prev_function(count)
+    local ok, move = pcall(require, "nvim-treesitter-textobjects.move")
+    if not ok then
+        move = require("nvim-treesitter.textobjects.move")
+    end
+    for _ = 1, count do
+        move.goto_previous_start("@function.outer", "textobjects")
+    end
+end
+
 vim.api.nvim_create_autocmd("FileType", {
-    group = group,
+    group = vim.api.nvim_create_augroup("java_fold_keymaps", { clear = true }),
     pattern = "java",
     callback = function(args)
-        -- Returns the 1-based line of the method's `{` if the cursor is in its header
-        local function header_body_line()
-            local row = vim.api.nvim_win_get_cursor(0)[1] - 1
-            -- Use the first non-blank column so leading whitespace doesn't land in the class body
-            local text = vim.api.nvim_buf_get_lines(0, row, row + 1, false)[1] or ""
-            local col = (text:find("%S") or 1) - 1
-
-            local node = vim.treesitter.get_node({ pos = { row, col } })
-            while node and node:type() ~= "method_declaration" and node:type() ~= "constructor_declaration" do
-                node = node:parent()
-            end
-            local body = node and node:field("body")[1]
-            if not body then
-                return nil
-            end
-
-            local body_row = body:range()
-            if row < body_row then
-                return body_row + 1
-            end
-            return nil
-        end
-
+        -- zc / zo: act on the method's fold from anywhere in its header
         vim.keymap.set("n", "zc", function()
-            local line = header_body_line()
-            if line then
-                vim.api.nvim_win_set_cursor(0, { line, 0 })
-            end
-            vim.cmd("normal! zc")
+            local h = method_header()
+            vim.cmd(h and (h.body .. "foldclose") or "normal! zc")
         end, { buffer = args.buf, desc = "Close fold (method-aware)" })
 
         vim.keymap.set("n", "zo", function()
-            local line = header_body_line()
+            local h = method_header()
             -- Only redirect when the method's fold is actually closed
-            if line and vim.fn.foldclosed(line) ~= -1 then
-                local pos = vim.api.nvim_win_get_cursor(0)
-                vim.api.nvim_win_set_cursor(0, { line, 0 })
-                vim.cmd("normal! zo")
-                pcall(vim.api.nvim_win_set_cursor, 0, pos)
+            if h and vim.fn.foldclosed(h.body) ~= -1 then
+                vim.cmd(h.body .. "foldopen")
             else
                 vim.cmd("normal! zo")
             end
         end, { buffer = args.buf, desc = "Open fold (method-aware)" })
+
+        -- [f: from anywhere in a multi-line header, go to the previous method
+        -- instead of the start of the current one
+        vim.keymap.set({ "n", "x", "o" }, "[f", function()
+            local h = method_header(true)
+            if h and h.row > h.start then
+                vim.api.nvim_win_set_cursor(0, { h.start, 0 })
+            end
+            goto_prev_function(vim.v.count1)
+        end, { buffer = args.buf, desc = "Previous function (header-aware)" })
     end,
 })
