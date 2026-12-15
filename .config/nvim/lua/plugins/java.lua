@@ -20,6 +20,14 @@ return {
         -- Use JDK 11 for the Java code being analyzed
         opts.settings = vim.tbl_deep_extend("force", opts.settings or {}, {
             java = {
+                format = {
+                    enabled = true,
+                    comments = { enabled = false },
+                    settings = {
+                        url = "file:///C:/development/formatters/google-formatter-customized.xml",
+                        profile = "GoogleStyle",
+                    },
+                },
                 configuration = {
                     runtimes = {
                         {
